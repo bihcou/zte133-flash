@@ -16,7 +16,7 @@
 #define BW_BOARD_F7005 "zte_f7005mv3"
 #define BW_BOARD_SG350H "star_sg350h"
 /* Displayed on the recovery page and /api/state; bump for every test build. */
-#define BW_VERSION "2026.12.04"
+#define BW_VERSION "2026.12.18-selfupdate"
 #define BW_FDT_F7005 "zte,f7005mv3"
 #define BW_FDT_SG350H "star,sg350h"
 /* Test builds define BW_TEST_BASE so bw_test_build() refuses to load them as
@@ -80,10 +80,13 @@ struct bw_layout_info {
     uint32_t update_mode, pkg_mode;
     uint32_t env_offset, env_size, env_require_envver;
     uint32_t bootm_addr, payload_addr, upload_bytes;
+    /* Self-update slot: the exact range the bootcmd loads bootweb from.
+     * 0 capacity means this layout has no self-update entry. */
+    uint32_t bootweb_offset, bootweb_capacity;
 };
 BW_API const struct bw_layout_info *bw_layout_info(uint32_t layout);
 BW_API const char *bw_layout_base(uint32_t layout);
-enum bw_kind { BW_SYSTEM = 1, BW_UBOOT = 2 };
+enum bw_kind { BW_SYSTEM = 1, BW_UBOOT = 2, BW_BOOTWEB = 3 };
 enum bw_state { BW_IDLE, BW_RECEIVING, BW_VALIDATING, BW_READY, BW_QUEUED,
                 BW_WRITING, BW_SUCCESS, BW_FAILED, BW_CANCELLED };
 struct bw_span {
@@ -117,7 +120,10 @@ enum bw_caps {
      * others/bootweb, parameter tags) stays read-only. */
     BW_CAP_ROOT_WRITE = 1u << 7,
     /* Initramfs-stage build: install only the kernel1 slot. */
-    BW_CAP_KERNEL_WRITE = 1u << 8
+    BW_CAP_KERNEL_WRITE = 1u << 8,
+    /* Write build: reflash the bootweb slot itself (self-update). Enabled only
+     * when the adapter also exposes that exact erase/write window. */
+    BW_CAP_SELF_UPDATE = 1u << 6
 };
 #define BW_REQUIRED (BW_CAP_RAM_NETWORK | BW_CAP_ECC_BADBLOCK | BW_CAP_RAM_BACKUP)
 struct bw_port {
