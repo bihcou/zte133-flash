@@ -14,6 +14,8 @@ F7005_BOARD = "zte_f7005mv3"
 F7005_PREFIX = "sysupgrade-" + F7005_BOARD
 SG350H_BOARD = "star_sg350h"
 SG350H_PREFIX = "sysupgrade-" + SG350H_BOARD
+F7015TV3_BOARD = "zte_f7015tv3"
+F7015TV3_PREFIX = "sysupgrade-" + F7015TV3_BOARD
 SG350H_MAGIC = bytes.fromhex("999999994444444455555555aaaaaaaa")
 # whole-flash child first, then the third-party 5-partition table; DT order is
 # the /dev/mtdN numbering, exactly as zx279133-zte-f7005mv3.dts declares it.
@@ -25,6 +27,15 @@ F7005_PARTS = [("whole flash", 0x0, 0x10000000, False),
                ("parameter tags", 0x500000, 0x200000, True),
                ("kernel", 0x700000, 0x1000000, False),
                ("ubi", 0x1700000, 0xe900000, False)]
+# ZTE ZXHN F7015TV3: same 5-partition order as F7005, but the factory
+# parameter tags are 4 MiB, so kernel starts at 0x900000 and ubi at 0x1900000.
+# The DTS declares no whole-flash node; bootweb still uses the last 256 KiB of
+# "others" (0x4C0000..0x500000).
+F7015TV3_PARTS = [("u-boot", 0x0, 0x300000, True),
+                  ("others", 0x300000, 0x200000, True),
+                  ("parameter tags", 0x500000, 0x400000, True),
+                  ("kernel", 0x900000, 0x1000000, False),
+                  ("ubi", 0x1900000, 0xe600000, False)]
 
 
 def uimage(payload=None, **overrides):
@@ -103,12 +114,13 @@ def root(length=12):
 
 
 def fdt_f7005(*, board="zte,f7005mv3", bootargs=None, changes=None,
-              readonly=True, mtd_alias=None, labels=None, whole=True):
+              readonly=True, mtd_alias=None, labels=None, whole=True,
+              source_parts=None):
     """Rebuilt F7005 DTB: the five real partitions plus an optional leading
     "whole flash" view, no mtd aliases and no /chosen bootargs; the U-Boot
     environment supplies the cmdline."""
     parts = []
-    for index, (label, off, size, ro) in enumerate(F7005_PARTS):
+    for index, (label, off, size, ro) in enumerate(source_parts or F7005_PARTS):
         if label == "whole flash" and not whole:
             continue
         off, size = (changes or {}).get(label, (off, size))
@@ -145,6 +157,12 @@ def fdt_f7005(*, board="zte,f7005mv3", bootargs=None, changes=None,
     tree += struct.pack(">I", 9)
     return (struct.pack(">10I", 0xd00dfeed, 56 + len(tree) + len(strings), 56,
                         56 + len(tree), 40, 17, 16, 0, len(strings), len(tree)) + bytes(16) + tree + strings)
+
+
+def fdt_f7015tv3(**kwargs):
+    kwargs.setdefault("board", "zte,f7015tv3\0zte,zxhn-f7015tv3")
+    kwargs.setdefault("whole", False)
+    return fdt_f7005(source_parts=F7015TV3_PARTS, **kwargs)
 
 
 UBI_BOOTARGS = ("root=/dev/ubiblock0_0 ubi.mtd=ubi ubi.block=0,rootfs "
@@ -193,6 +211,11 @@ def meta_f7005():
     return meta()
 
 
+def meta_f7015tv3():
+    return meta(board=F7015TV3_BOARD,
+                devices=("zte,f7015tv3", "zte,zxhn-f7015tv3"))
+
+
 def trailer(data, payload, kind=1):
     body = data + payload
     return body + struct.pack(">IIB3xI", 0x46577830, zlib.crc32(body) ^ 0xffffffff, kind, len(payload) + 16)
@@ -201,6 +224,11 @@ def trailer(data, payload, kind=1):
 def sys_parts_f7005():
     return {"CONTROL": ("BOARD=" + F7005_BOARD + "\n").encode(), "kernel": uimage(),
             "dtb": fdt_f7005(), "rootfs.ubi": ubi()}
+
+
+def sys_parts_f7015tv3():
+    return {"CONTROL": ("BOARD=" + F7015TV3_BOARD + "\n").encode(), "kernel": uimage(),
+            "dtb": fdt_f7015tv3(), "rootfs.ubi": ubi()}
 
 
 def system(parts=None, *, metadata=None, metadata_raw=None,

@@ -146,9 +146,10 @@ static int bootweb_image(const uint8_t *p,size_t n,const struct bw_layout_info *
     if(p[28]!=0x11u||p[29]!=0x16u||p[30]!=0x01u||p[31]!=0x00u)
         return bw_fail(error,"bootweb uImage is not a standalone ARM64 U-Boot image");
     if(!uimage_name_has(p,"bootweb"))return bw_fail(error,"uImage name is not a bootweb image");
-    if((li->layout==BW_LAYOUT_F7005&&uimage_name_has(p,"sg350h"))||
-       (li->layout==BW_LAYOUT_SG350H&&uimage_name_has(p,"f7005")))
-        return bw_fail(error,"bootweb image was built for the other board");
+    if((li->layout!=BW_LAYOUT_F7005&&uimage_name_has(p,"f7005"))||
+       (li->layout!=BW_LAYOUT_SG350H&&uimage_name_has(p,"sg350h"))||
+       (li->layout!=BW_LAYOUT_F7015TV3&&uimage_name_has(p,"f7015")))
+        return bw_fail(error,"bootweb image was built for another board");
     bw_copy(head,p,64);bw_zero(head+4,4);
     if(bw_crc32(head,64)!=bw_be32(p+4))return bw_fail(error,"bootweb uImage header CRC mismatch");
     if(bw_crc32(p+64,n-64)!=bw_be32(p+24))return bw_fail(error,"bootweb uImage data CRC mismatch");

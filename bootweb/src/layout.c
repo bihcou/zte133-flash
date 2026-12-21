@@ -18,6 +18,12 @@ static const char *const f7005_devices[] = {"zte,f7005mv3", 0};
 static const char *const sg350h_devices[] = {
     "star,sg350h", "zte,sg351-sg350-v1.1", "zte,zxslc-sg351-sg350-v1_1", 0
 };
+/* ZTE ZXHN F7015TV3 ZWRT layout (DTS declaration order is /dev/mtdN):
+ *   u-boot 3M@0x0 (env at 0x280000), others 2M@0x300000 (bootweb lives in the
+ *   last 256 KiB at 0x4C0000), parameter tags 4M@0x500000 (read-only, never
+ *   written), kernel 16M@0x900000, ubi 230M@0x1900000. The kernel/UBI offsets
+ *   differ from F7005MV3 because the factory parameter-tags partition is 4 MiB. */
+static const char *const f7015tv3_devices[] = {"zte,f7015tv3", 0};
 static const struct bw_layout_info table[BW_LAYOUT_COUNT] = {
     {BW_LAYOUT_F7005, 0x0u, 0x20000u, BW_BASE_F7005,
      0u, 0x700000u, 0x1700000u, 0xe900000u, 0, 0,
@@ -37,6 +43,15 @@ static const struct bw_layout_info table[BW_LAYOUT_COUNT] = {
      0x180000u, 0x80000u, 0u,
      0x92FFFFC0u, 0x93000000u, 32u * 1024u * 1024u,
      0x47C0000u, 0x40000u},
+    {BW_LAYOUT_F7015TV3, 0x0u, 0x20000u, BW_BASE_F7015TV3,
+     0u, 0x900000u, 0x1900000u, 0xe600000u, 0, 0,
+     BW_BOARD_F7015TV3, "F7015TV3", BW_FDT_F7015TV3, "rootfs.ubi",
+     f7015tv3_devices,
+     0x900000u, 0x1000000u, 0x1000000u,
+     BW_UPDATE_FULL, BW_PKG_SYSUPGRADE_UBI,
+     0x280000u, 0x20000u, 0u,
+     0x93000000u, 0x93000000u, 64u * 1024u * 1024u,
+     0x4C0000u, 0x40000u},
 };
 const struct bw_layout_info *bw_layout_info(uint32_t layout) {
     return layout < BW_LAYOUT_COUNT ? &table[layout] : 0;
@@ -51,6 +66,7 @@ static const char *const f7005_known_bases[] = {
     BW_BASE_F7005_N19, BW_BASE_F7005_N22, BW_BASE_F7005, 0
 };
 static const char *const sg350h_known_bases[] = {BW_BASE_SG350H, 0};
+static const char *const f7015tv3_known_bases[] = {BW_BASE_F7015TV3, 0};
 int bw_base_known(uint32_t layout, const char *base) {
     unsigned i;
     if (!base || !bw_hex64(base)) return 0;
@@ -63,6 +79,12 @@ int bw_base_known(uint32_t layout, const char *base) {
     if (layout == BW_LAYOUT_SG350H) {
         for (i = 0; sg350h_known_bases[i]; i++)
             if (sg350h_known_bases[i][0] && bw_string(base, sg350h_known_bases[i]))
+                return 1;
+        return 0;
+    }
+    if (layout == BW_LAYOUT_F7015TV3) {
+        for (i = 0; f7015tv3_known_bases[i]; i++)
+            if (f7015tv3_known_bases[i][0] && bw_string(base, f7015tv3_known_bases[i]))
                 return 1;
         return 0;
     }
