@@ -27,7 +27,7 @@ def main():
                    else ROOT / ".build/toolchain/zig-x86_64-linux-0.14.1/zig")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--zig", type=Path, default=default_zig)
-    parser.add_argument("--board", choices=("f7005", "sg350h", "d840l"), default="f7005",
+    parser.add_argument("--board", choices=("f7005", "sg350h", "d840l", "f7015tv3"), default="f7005",
                         help="select native adapter constants/output name")
     parser.add_argument("--host-only", action="store_true")
     parser.add_argument("--test-core", action="store_true", help="also build isolated synthetic-NAND test DLL")
@@ -50,6 +50,9 @@ def main():
                              "Empty logs the measured value and fails closed")
     parser.add_argument("--d840l-base", metavar="SHA256", default="",
                         help="expected SHA256 of the SK-D840L u-boot 0x0..0x20000 block. "
+                             "Empty logs the measured value and fails closed")
+    parser.add_argument("--f7015tv3-base", metavar="SHA256", default="",
+                        help="expected SHA256 of the F7015TV3 u-boot 0x0..0x20000 block. "
                              "Empty logs the measured value and fails closed")
     parser.add_argument("--vendor-debug", action="store_true",
                         help="verbose bring-up log (BW_VENDOR_DEBUG=1) for a new U-Boot build")
@@ -76,6 +79,7 @@ def main():
     fake_f7005 = hashlib.sha256(b"B" * 0x20000).hexdigest()
     fake_sg350h = hashlib.sha256(b"S" * 0x20000).hexdigest()
     fake_d840l = hashlib.sha256(b"D" * 0x20000).hexdigest()
+    fake_f7015 = hashlib.sha256(b"F" * 0x20000).hexdigest()
     host_flags = [*flags, *(["-fsanitize=undefined", "-fsanitize-trap=undefined"] if args.ubsan else [])]
     command = [str(zig), "cc", *host_flags, *map(str, SOURCES), "-shared"]
     if sys.platform != "win32":
@@ -83,12 +87,14 @@ def main():
     subprocess.run([*command, '-DBW_BASE_F7005="' + args.f7005_base + '"',
                     '-DBW_BASE_SG350H="' + args.sg350h_base + '"',
                     '-DBW_BASE_D840L="' + args.d840l_base + '"',
+                    '-DBW_BASE_F7015TV3="' + args.f7015tv3_base + '"',
                     "-o", str(build / ("bootweb" + suffix))], check=True)
     if args.test_core:
         subprocess.run([*command, '-DBW_TEST_BASE="' + fake_f7005 + '"',
                         '-DBW_TEST_BASE_F7005="' + fake_f7005 + '"',
                         '-DBW_TEST_BASE_SG350H="' + fake_sg350h + '"',
-                        '-DBW_TEST_BASE_D840L="' + fake_d840l + '"', "-o",
+                        '-DBW_TEST_BASE_D840L="' + fake_d840l + '"',
+                        '-DBW_TEST_BASE_F7015TV3="' + fake_f7015 + '"', "-o",
                         str(build / ("bootweb-test" + suffix))], check=True)
     if not args.host_only or args.test_service:
         html = (ROOT / "web/index.html").read_bytes()
@@ -103,6 +109,7 @@ def main():
                         '-DBW_TEST_BASE_F7005="' + fake_f7005 + '"',
                         '-DBW_TEST_BASE_SG350H="' + fake_sg350h + '"',
                         '-DBW_TEST_BASE_D840L="' + fake_d840l + '"',
+                        '-DBW_TEST_BASE_F7015TV3="' + fake_f7015 + '"',
                         "-o", str(build / ("bootweb-service-test" + suffix))], check=True)
     if not args.host_only or args.test_net:
         lwip = args.lwip_dir.resolve()
@@ -115,16 +122,19 @@ def main():
                         str(ROOT / "src/hash.c"), "-shared", *([] if sys.platform == "win32" else ["-fPIC"]),
                         "-o", str(build / ("bootweb-net-test" + suffix))], check=True)
     if not args.host_only:
-        prefix = {"sg350h": "bootweb-sg350h", "d840l": "bootweb-d840l"}.get(args.board, "bootweb")
+        prefix = {"sg350h": "bootweb-sg350h", "d840l": "bootweb-d840l", "f7015tv3": "bootweb-f7015tv3"}.get(args.board, "bootweb")
         if args.vendor_ram:
             define = ["-DBW_VENDOR_RAM_ENABLE=1",
                       '-DBW_BASE_F7005="' + args.f7005_base + '"',
                       '-DBW_BASE_SG350H="' + args.sg350h_base + '"',
-                      '-DBW_BASE_D840L="' + args.d840l_base + '"']
+                      '-DBW_BASE_D840L="' + args.d840l_base + '"',
+                      '-DBW_BASE_F7015TV3="' + args.f7015tv3_base + '"']
             if args.board == "sg350h":
                 define.append("-DBW_SG350H=1")
             elif args.board == "d840l":
                 define.append("-DBW_D840L=1")
+            elif args.board == "f7015tv3":
+                define.append("-DBW_F7015TV3=1")
             if args.vendor_write:
                 define.append("-DBW_VENDOR_WRITE_ENABLE=1")
                 name = prefix + "-write"

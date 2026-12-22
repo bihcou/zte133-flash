@@ -33,6 +33,20 @@ static unsigned protected_regions(const struct bw_layout_info *li,uint32_t kind,
         r[1].offset=0x1800000;r[1].size=0x2000000-0x1800000;
         return 2;
     }
+    if(li->layout==BW_LAYOUT_F7015TV3) {
+        if(kind==BW_BOOTWEB&&li->bootweb_capacity) {
+            /* u-boot/env/others before the slot, then the 4 MiB parameter tags
+             * after it; the 256 KiB bootweb slot at the end of others is the
+             * only writable window for a self-update. */
+            r[0].offset=0;r[0].size=li->bootweb_offset;
+            r[1].offset=li->bootweb_offset+li->bootweb_capacity;
+            r[1].size=0x900000-r[1].offset;
+            return 2;
+        }
+        /* u-boot + env + others + 4 MiB parameter tags: everything below kernel */
+        r[0].offset=0;r[0].size=0x900000;
+        return 1;
+    }
     if(li->layout==BW_LAYOUT_SG350H) {
         r[0].offset=0;r[0].size=0x200000;              /* boot + env */
         r[1].offset=0x4200000;

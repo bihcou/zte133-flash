@@ -77,6 +77,15 @@ void bw_led_restore(void);
 #define BW_UB_LINK_BASE   0x88000000ull
 #define BW_UPLOAD_BYTES   (64u * 1024u * 1024u)
 #define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_ROOT_WRITE | BW_CAP_KERNEL_WRITE | BW_CAP_SELF_UPDATE | BW_CAP_NATIVE_LAYOUT)
+#elif defined(BW_F7015TV3)
+/* ZTE ZXHN F7015TV3 U-Boot has not yet been serial-measured. Its gd carries
+ * both reloc_off and relocaddr, so bw_ub_init derives the link base as
+ * relocaddr - reloc_off instead of trusting a board constant. MTD uses the
+ * same SPI-NAND "spi-nand0" geometry as F7005 (256 MiB, 128-byte OOB). */
+#define BW_LAYOUT_ID      BW_LAYOUT_F7015TV3
+#define BW_UB_LINK_BASE   0x88000000ull
+#define BW_UPLOAD_BYTES   (64u * 1024u * 1024u)
+#define BW_WRITE_CAPS     (BW_REQUIRED | BW_CAP_ROOT_WRITE | BW_CAP_KERNEL_WRITE | BW_CAP_SELF_UPDATE | BW_CAP_NATIVE_LAYOUT)
 #else
 /* The F7005 vendor U-Boot 2021.01 (2024-05-16) reports relocaddr=0x9F6A7000
  * with reloc off=0x1D6A7000, i.e. link base 0x82000000. */
@@ -182,6 +191,15 @@ _Static_assert(__builtin_offsetof(struct bw_ub_erase_info, next) == 0x50, "erase
 #define BW_ROOT_END      0x10000000u
 #define BW_BOOTWEB_START 0x18C0000u
 #define BW_BOOTWEB_END   0x1900000u
+#elif defined(BW_F7015TV3)
+/* kernel 16 MiB @0x900000, ubi 230 MiB @0x1900000; others tail stays the
+ * 256 KiB bootweb slot at 0x4C0000, parameter tags 4 MiB stays locked. */
+#define BW_WRITE_START   0x900000u
+#define BW_WRITE_END     0x1900000u
+#define BW_ROOT_START    0x1900000u
+#define BW_ROOT_END      0x10000000u
+#define BW_BOOTWEB_START 0x4C0000u
+#define BW_BOOTWEB_END   0x500000u
 #else
 #define BW_WRITE_START   0x700000u
 #define BW_WRITE_END     0x1700000u
@@ -203,6 +221,7 @@ static int bw_same_text(const char *a, const char *b) {
 }
 
 static uintptr_t bw_ub_delta;
+static uintptr_t bw_ub_base = BW_UB_LINK_BASE;
 static struct bw_ub_mtd *bw_mtd;
 static struct bw_ub_eth_dev *bw_eth;
 static uint8_t bw_mac[6];
@@ -341,7 +360,7 @@ static uint64_t bw_milliseconds(void *context) {
  * image could repurpose x18. */
 extern uintptr_t bw_entry_x18;
 static int bw_ptr_in_uboot(uintptr_t p) {
-    uintptr_t start = BW_UB_LINK_BASE + bw_ub_delta;
+    uintptr_t start = bw_ub_base + bw_ub_delta;
     return p >= start && p < start + 0x400000u;
 }
 static int bw_ub_init(void) {
@@ -366,9 +385,19 @@ static int bw_ub_init(void) {
         bw_log_text("\r\n");
     }
     if (off == 0 || (off & 0xFFFu)) return -1;
+#if defined(BW_F7015TV3)
+    /* F7015TV3 U-Boot link base is not serial-measured yet; derive it from
+     * gd and fail closed unless the result is a plausible 16-byte-aligned
+     * U-Boot load base in DRAM. */
+    if (addr <= off) return -1;
+    bw_ub_base = (uintptr_t)(addr - off);
+    if (bw_ub_base < 0x80000000ull || bw_ub_base >= 0x90000000ull ||
+        (bw_ub_base & 0xFFFull)) return -1;
+#else
     if (addr != BW_UB_LINK_BASE + off) return -1;
+#endif
     if (addr < 0x9E000000ull || addr >= 0xA0000000ull) return -1;
-    magic = *(volatile uint64_t *)(BW_UB_LINK_BASE + off);
+    magic = *(volatile uint64_t *)addr;
     /* The vendor image is a secure-boot build with no recovered magic, so only
      * require a live code stream (not an erased/zero page). The gd/off/addr
      * consistency checks above remain the real gate. */
@@ -1065,7 +1094,7 @@ int bw_vendor_probe(struct bw_platform *p) {
     bw_log_text("[bootweb] uboot reloc off=0x");
     bw_log_hex(bw_ub_delta, 8);
     bw_log_text(" addr=0x");
-    bw_log_hex(BW_UB_LINK_BASE + bw_ub_delta, 8);
+    bw_log_hex(bw_ub_base + bw_ub_delta, 8);
     bw_log_text("\r\n");
 
     /* Self-discovery route: the vendor image yields no symbol addresses, so

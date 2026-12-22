@@ -19,11 +19,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from host.core import Core, EnvStatus, LAYOUTS, Result, Task, ValidationError
 from host.simulator import SparseNand
-from fixtures import (BOARD, F7005_BOARD, F7005_PREFIX, PREFIX, SG350H_BOARD,
-                      SG350H_PREFIX, UBI_BOOTARGS, boot, bootweb, fdt_f7005, fit, meta,
-                      nand_seed, nand_seed_f7005, nand_seed_sg350h, root,
-                      sg350h_initramfs, sg350h_slot, squashfs, sys_parts_f7005, system, tar,
-                      trailer, ubi, uimage)
+from fixtures import (BOARD, F7005_BOARD, F7005_PREFIX, F7015TV3_BOARD,
+                      F7015TV3_PREFIX, PREFIX, SG350H_BOARD, SG350H_PREFIX,
+                      UBI_BOOTARGS, boot, bootweb, fdt_f7005, fdt_f7015tv3, fit,
+                      meta, meta_f7015tv3, nand_seed, nand_seed_f7005,
+                      nand_seed_sg350h, root, sg350h_initramfs, sg350h_slot, squashfs,
+                      sys_parts_f7005, sys_parts_f7015tv3, system, tar, trailer, ubi,
+                      uimage)
 
 
 class ValidatorTests(unittest.TestCase):
@@ -105,7 +107,7 @@ class ValidatorTests(unittest.TestCase):
                 self.reject(system(p), "FDT")
         # Layout 1 is SG350H and has its own package/DTB gates; every id
         # outside the compiled table fails closed.
-        for layout in (3, 4, 5, 0xffffffff):
+        for layout in (4, 5, 6, 0xffffffff):
             rc, message = self.raw(system(), layout)
             self.assertNotEqual(rc, 0, layout)
             self.assertIn("unsupported partition layout id", message)
@@ -121,16 +123,54 @@ class ValidatorTests(unittest.TestCase):
         # image name gate refuses images built for F7005/SG350H and vice versa.
         self.assertEqual(self.core.validate(bootweb(name=b"bootweb-d840l"), layout="d840l",
                                             base=self.core.bases["d840l"]).writes[0].offset, 0x18C0000)
-        for img in (bootweb(name=b"bootweb-f7005"), bootweb(name=b"bootweb-sg350h")):
+        for img in (bootweb(name=b"bootweb-f7005"), bootweb(name=b"bootweb-sg350h"),
+                    bootweb(name=b"bootweb-f7015tv3")):
             with self.assertRaisesRegex(ValidationError, "another board"):
                 self.core.validate(img, layout="d840l", base=self.core.bases["d840l"])
-        for layout, img in (("f7005", b"bootweb-d840l"), ("sg350h", b"bootweb-d840l")):
+        for layout, img in (("f7005", b"bootweb-d840l"), ("sg350h", b"bootweb-d840l"),
+                            ("f7015tv3", b"bootweb-d840l")):
             with self.assertRaisesRegex(ValidationError, "another board"):
                 self.core.validate(bootweb(name=img), layout=layout, base=self.core.bases[layout])
         # Wrong base for D840L fails closed like the other boards.
         with self.assertRaisesRegex(ValidationError, "unknown/unadapted"):
             self.core.validate(bootweb(name=b"bootweb-d840l"), layout="d840l", base="0" * 64)
 
+    def test_f7015tv3_layout_fdt_and_image_gate(self):
+        # Layout 3 is ZTE F7015TV3: parameter tags are 4 MiB, so kernel starts
+        # at 0x900000 and ubi at 0x1900000; bootweb is in the last 256 KiB of
+        # others at 0x4C0000.
+        base = self.core.bases["f7015tv3"]
+        pkg = system(sys_parts_f7015tv3(), metadata=meta_f7015tv3(),
+                     prefix=F7015TV3_PREFIX)
+        result = self.core.validate(pkg, layout="f7015tv3", base=base)
+        self.assertEqual(result.layout, 3)
+        self.assertEqual([s.name for s in result.writes[:result.count]], [b"rootfs.ubi", b"kernel"])
+        self.assertEqual([s.offset for s in result.writes[:result.count]], [0x1900000, 0x900000])
+        self.assertEqual([s.capacity for s in result.writes[:result.count]], [0xe600000, 0x1000000])
+        self.assertEqual(self.core.validate(bootweb(name=b"bootweb-f7015tv3"),
+                                            layout="f7015tv3", base=base).writes[0].offset, 0x4C0000)
+        # Board-specific uImage names are rejected in both directions.
+        for img in (bootweb(name=b"bootweb-f7005"), bootweb(name=b"bootweb-sg350h"),
+                    bootweb(name=b"bootweb-d840l")):
+            with self.assertRaisesRegex(ValidationError, "another board"):
+                self.core.validate(img, layout="f7015tv3", base=base)
+        for layout in ("f7005", "sg350h", "d840l"):
+            with self.assertRaisesRegex(ValidationError, "another board"):
+                self.core.validate(bootweb(name=b"bootweb-f7015tv3"), layout=layout,
+                                   base=self.core.bases[layout])
+        # Wrong base and wrong FDT partition geometry fail closed.
+        with self.assertRaisesRegex(ValidationError, "unknown/unadapted"):
+            self.core.validate(bootweb(name=b"bootweb-f7015tv3"), layout="f7015tv3", base="0" * 64)
+        for change in ({"parameter tags": (0x500000, 0x200000)},
+                       {"kernel": (0x700000, 0x1000000)},
+                       {"ubi": (0x1900000, 0xe900000)}):
+            p = sys_parts_f7015tv3()
+            p["dtb"] = fdt_f7015tv3(changes=change)
+            with self.subTest(change=change):
+                with self.assertRaisesRegex(ValidationError, "FDT"):
+                    self.core.validate(system(p, metadata=meta_f7015tv3(),
+                                              prefix=F7015TV3_PREFIX),
+                                       layout="f7015tv3", base=base)
 
     def test_bad_crc_and_truncated_kernel(self):
         for off, text in ((4, "header CRC"), (70, "data CRC")):
@@ -311,6 +351,26 @@ class EngineTests(EngineHarness, unittest.TestCase):
         # u-boot/env, others/bootweb and parameter tags stay untouched.
         self.assertEqual(nand.read(0, 0x200000), seed)
         self.assertEqual(nand.read(0x200000, 0x500000), b"\xff" * 0x500000)
+
+    def test_f7015tv3_system_write_offsets_and_protected_bytes(self):
+        seed = b"F" * 0x20000 + b"E" * 0x1e0000
+        p = sys_parts_f7015tv3()
+        nand = SparseNand(seed)
+        data = system(p, metadata=meta_f7015tv3(), prefix=F7015TV3_PREFIX)
+        rc, error = self.execute(data, nand, layout="f7015tv3")
+        self.assertEqual(rc, 0, error)
+        writes = [off for op, off in nand.events if op == "write"]
+        groups = []
+        for off in writes:
+            part = "root" if off >= 0x1900000 else "kernel"
+            if not groups or part != groups[-1]:
+                groups.append(part)
+        self.assertEqual(groups, ["root", "kernel"])
+        for label, off in (("rootfs.ubi", 0x1900000), ("kernel", 0x900000)):
+            self.assertEqual(nand.read(off, len(p[label])), p[label])
+        # u-boot/env/others and the 4 MiB parameter tags stay untouched.
+        self.assertEqual(nand.read(0, 0x200000), seed)
+        self.assertEqual(nand.read(0x200000, 0x700000), b"\xff" * 0x700000)
 
     def test_root_writes_need_phase_capability(self):
         # RAM/ECC/backup and the native-layout gate open, root stays closed.
@@ -672,6 +732,21 @@ class BootwebUpdateTests(EngineHarness, unittest.TestCase):
         self.assertEqual(result.writes[0].offset, 0x47C0000)
         with self.assertRaisesRegex(ValidationError, "other board"):
             self.core.validate(bootweb(name=b"bootweb-f7005"), layout="sg350h")
+
+    def test_f7015tv3_bootweb_slot_is_the_bootcmd_slot(self):
+        data = bootweb(name=b"bootweb-f7015tv3")
+        result = self.core.validate(data, layout="f7015tv3")
+        self.assertEqual(result.kind, 3)
+        self.assertEqual(result.writes[0].offset, 0x4C0000)
+        self.assertEqual(result.writes[0].capacity, 0x40000)
+        seed = b"F" * 0x20000 + b"E" * 0x1e0000
+        nand = SparseNand(seed, layout="f7015tv3")
+        rc, error = self.execute(data, nand, "f7015tv3")
+        self.assertEqual(rc, 0, error)
+        self.assertEqual(nand.read(0x4C0000, len(data)), data)
+        self.assertTrue(all(0x4C0000 <= off < 0x500000 for _, off in nand.events))
+        self.assertEqual(nand.read(0, len(seed)), seed)
+        self.assertEqual(nand.read(0x500000, 0x400000), b"\xff" * 0x400000)
 
 
 class TaskTests(EngineHarness, unittest.TestCase):

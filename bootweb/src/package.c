@@ -148,7 +148,8 @@ static int bootweb_image(const uint8_t *p,size_t n,const struct bw_layout_info *
     if(!uimage_name_has(p,"bootweb"))return bw_fail(error,"uImage name is not a bootweb image");
     if((li->layout!=BW_LAYOUT_F7005&&uimage_name_has(p,"f7005"))||
        (li->layout!=BW_LAYOUT_SG350H&&uimage_name_has(p,"sg350h"))||
-       (li->layout!=BW_LAYOUT_D840L&&uimage_name_has(p,"d840l")))
+       (li->layout!=BW_LAYOUT_D840L&&uimage_name_has(p,"d840l"))||
+       (li->layout!=BW_LAYOUT_F7015TV3&&uimage_name_has(p,"f7015")))
         return bw_fail(error,"bootweb image was built for another board");
     bw_copy(head,p,64);bw_zero(head+4,4);
     if(bw_crc32(head,64)!=bw_be32(p+4))return bw_fail(error,"bootweb uImage header CRC mismatch");
